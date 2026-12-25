@@ -1,0 +1,85 @@
+{
+  "project_info": {
+    "project_number": "987929091105",
+    "firebase_url": "https://mistiri-b077c-default-rtdb.asia-southeast1.firebasedatabase.app",
+    "project_id": "mistiri-b077c",
+    "storage_bucket": "mistiri-b077c.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:987929091105:android:f98da6c221848b2ebc5760",
+        "android_client_info": {
+          "package_name": "com.example.mistiri_india"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "987929091105-1fo8h6prrc19h0aksf5bo26p9pht6i0d.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.mistiri_india",
+            "certificate_hash": "8522434262ac8d9c26e44160415414d5ccb48b12"
+          }
+        },
+        {
+          "client_id": "987929091105-qstri7dgfss1rb3d31sg1p6oliann7hk.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDP4-HRHLdAwvcFJIuiMgfsbnC8u9hLFoI"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "987929091105-qstri7dgfss1rb3d31sg1p6oliann7hk.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:987929091105:android:e5c5dbd0c01c9a75bc5760",
+        "android_client_info": {
+          "package_name": "mistiri_partner.example.com"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "987929091105-0e6uquvenrfrunuocc9m38uagfcdgibr.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "mistiri_partner.example.com",
+            "certificate_hash": "8522434262ac8d9c26e44160415414d5ccb48b12"
+          }
+        },
+        {
+          "client_id": "987929091105-qstri7dgfss1rb3d31sg1p6oliann7hk.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDP4-HRHLdAwvcFJIuiMgfsbnC8u9hLFoI"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "987929091105-qstri7dgfss1rb3d31sg1p6oliann7hk.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

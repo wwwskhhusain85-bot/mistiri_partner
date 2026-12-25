@@ -1,0 +1,310 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{userId} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+
+      match /bookings/{bookingId} {
+        allow read, write: if request.auth != null && request.auth.uid == userId;
+      }
+
+      match /device_tokens/{tokenId} {
+        allow read, write: if request.auth != null && request.auth.uid == userId;
+      }
+    }
+
+    match /partner_profiles/{partnerId} {
+      allow read: if request.auth != null && request.auth.uid == partnerId;
+      allow create: if request.auth != null
+        && request.auth.uid == partnerId
+        && request.resource.data.uid == partnerId
+        && request.resource.data.approvalStatus == 'approved'
+        && request.resource.data.role in ['mistiri', 'helper']
+        && request.resource.data.categories is list
+        && request.resource.data.isOnline is bool
+        && request.resource.data.keys().hasOnly([
+          'uid', 'name', 'phone', 'role', 'categories',
+          'isOnline', 'approvalStatus', 'updatedAt'
+        ]);
+      allow update: if request.auth != null
+        && request.auth.uid == partnerId
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.approvalStatus == resource.data.approvalStatus
+        && request.resource.data.role in ['mistiri', 'helper']
+        && request.resource.data.categories is list
+        && request.resource.data.isOnline is bool
+        && request.resource.data.keys().hasOnly([
+          'uid', 'name', 'phone', 'role', 'categories',
+          'isOnline', 'approvalStatus', 'updatedAt'
+        ]);
+    }
+
+    match /service_requests/{requestId} {
+      function isOwner() {
+        return request.auth != null
+          && resource.data.customerUid == request.auth.uid;
+      }
+
+      function isApprovedPartner() {
+        return request.auth != null
+          && exists(/databases/$(database)/documents/partner_profiles/$(request.auth.uid))
+          && get(/databases/$(database)/documents/partner_profiles/$(request.auth.uid)).data.approvalStatus == 'approved';
+      }
+
+      function partnerProfile() {
+        return get(/databases/$(database)/documents/partner_profiles/$(request.auth.uid)).data;
+      }
+
+      allow create: if request.auth != null
+        && request.resource.data.customerUid == request.auth.uid
+        && request.resource.data.status == 'searching'
+        && request.resource.data.role in ['mistiri', 'helper']
+        && request.resource.data.bookingId is int
+        && request.resource.data.dateTime is timestamp
+        && (!request.resource.data.keys().hasAny(['customerName'])
+          || (request.resource.data.customerName is string
+            && request.resource.data.customerName.size() <= 120))
+        && (!request.resource.data.keys().hasAny(['serviceArea'])
+          || (request.resource.data.serviceArea is string
+            && request.resource.data.serviceArea.size() <= 200))
+        && request.resource.data.keys().hasOnly([
+          'customerUid', 'bookingId', 'category', 'role', 'issue',
+          'dateTime', 'billing', 'quantity', 'photo', 'vehicleType',
+          'vehicleEnergy', 'customerName', 'serviceArea', 'status',
+          'createdAt', 'updatedAt', 'serviceType', 'latitude', 'longitude'
+        ]);
+
+      allow read: if isOwner()
+        || (isApprovedPartner()
+          && resource.data.status == 'searching'
+          && partnerProfile().isOnline == true)
+        || (isApprovedPartner()
+          && resource.data.partnerUid == request.auth.uid);
+
+      allow update: if (isOwner()
+          && resource.data.status in ['searching', 'accepted', 'running']
+          && request.resource.data.status == 'cancelled'
+          && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['status', 'updatedAt']))
+        || (isApprovedPartner()
+          && resource.data.status == 'searching'
+          && partnerProfile().isOnline == true
+          && request.resource.data.status == 'accepted'
+          && request.resource.data.partnerUid == request.auth.uid
+          && request.resource.data.providerName == partnerProfile().name
+          && request.resource.data.providerRole == partnerProfile().role
+          && partnerProfile().categories.hasAny([resource.data.category])
+          && partnerProfile().role == resource.data.role
+          && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly([
+                'status', 'partnerUid', 'providerName', 'providerRole',
+                'acceptedAt', 'updatedAt'
+              ]))
+        || (isApprovedPartner()
+          && resource.data.partnerUid == request.auth.uid
+          && resource.data.status == 'accepted'
+          && !resource.data.keys().hasAny(['rescheduleProposal'])
+          && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['rescheduleProposal', 'updatedAt'])
+          && request.resource.data.rescheduleProposal is map
+          && request.resource.data.rescheduleProposal.keys().hasOnly([
+            'dateTime', 'proposedBy', 'proposedAt'
+          ])
+          && request.resource.data.rescheduleProposal.dateTime is timestamp
+          && request.resource.data.rescheduleProposal.proposedBy == request.auth.uid
+          && request.resource.data.rescheduleProposal.proposedAt == request.time
+          && request.resource.data.updatedAt == request.time)
+        || (isOwner()
+          && resource.data.status == 'accepted'
+          && resource.data.rescheduleProposal is map
+          && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['dateTime', 'rescheduleProposal', 'updatedAt'])
+          && !request.resource.data.keys().hasAny(['rescheduleProposal'])
+          && request.resource.data.updatedAt == request.time
+          && (request.resource.data.dateTime
+                == resource.data.rescheduleProposal.dateTime
+              || request.resource.data.dateTime == resource.data.dateTime))
+        || (isApprovedPartner()
+          && resource.data.partnerUid == request.auth.uid
+          && ((resource.data.status == 'accepted'
+                && request.resource.data.status in ['running', 'cancelled'])
+              || (resource.data.status == 'running'
+                && request.resource.data.status == 'completed'))
+          && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly([
+                'status', 'amount', 'startedAt', 'completedAt', 'updatedAt'
+              ]));
+
+      match /messages/{messageId} {
+        function requestData() {
+          return get(/databases/$(database)/documents/service_requests/$(requestId)).data;
+        }
+
+        function isCustomer() {
+          return request.auth != null
+            && requestData().customerUid == request.auth.uid;
+        }
+
+        function isAssignedPartner() {
+          return request.auth != null
+            && requestData().partnerUid == request.auth.uid
+            && isApprovedPartner();
+        }
+
+        function canReadOrSend() {
+          return (isCustomer() || isAssignedPartner())
+            && requestData().status in ['accepted', 'running', 'completed'];
+        }
+
+        allow read: if canReadOrSend();
+        allow create: if canReadOrSend()
+          && request.resource.data.keys().hasOnly([
+            'senderUid', 'senderRole', 'senderName', 'type',
+            'text', 'mediaUrl', 'fileName', 'replyToMessageId',
+            'replyToSender', 'replyToText', 'createdAt'
+          ])
+          && request.resource.data.senderUid == request.auth.uid
+          && request.resource.data.senderName is string
+          && request.resource.data.senderName.size() <= 120
+          && request.resource.data.type in ['text', 'image', 'audio']
+          && request.resource.data.text is string
+          && request.resource.data.text.size() <= 5000
+          && (request.resource.data.fileName == null
+              || request.resource.data.fileName is string)
+          && (!request.resource.data.keys().hasAny(['replyToMessageId'])
+              || request.resource.data.replyToMessageId == null
+              || request.resource.data.replyToMessageId is string)
+          && (!request.resource.data.keys().hasAny(['replyToSender'])
+              || request.resource.data.replyToSender == null
+              || request.resource.data.replyToSender is string)
+          && (!request.resource.data.keys().hasAny(['replyToText'])
+              || request.resource.data.replyToText == null
+              || (request.resource.data.replyToText is string
+                && request.resource.data.replyToText.size() <= 500))
+          && request.resource.data.createdAt == request.time
+          && ((isCustomer()
+                && request.resource.data.senderRole == 'customer')
+              || (isAssignedPartner()
+                && request.resource.data.senderRole == 'partner'))
+          && ((request.resource.data.type == 'text'
+                && request.resource.data.text.size() > 0
+                && request.resource.data.mediaUrl == null)
+              || (request.resource.data.type in ['image', 'audio']
+                && request.resource.data.mediaUrl is string
+                && request.resource.data.mediaUrl.size() > 0));
+        allow update: if canReadOrSend()
+          && resource.data.senderUid == request.auth.uid
+          && resource.data.type == 'text'
+          && resource.data.createdAt is timestamp
+          && resource.data.createdAt + duration.value(1, 'h') > request.time
+          && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['text', 'editedAt'])
+          && request.resource.data.text is string
+          && request.resource.data.text.size() > 0
+          && request.resource.data.text.size() <= 5000
+          && request.resource.data.editedAt == request.time;
+        allow delete: if canReadOrSend()
+          && resource.data.senderUid == request.auth.uid
+          && resource.data.createdAt is timestamp
+          && resource.data.createdAt + duration.value(1, 'h') > request.time;
+      }
+
+      match /calls/{callId} {
+        function requestData() {
+          return get(/databases/$(database)/documents/service_requests/$(requestId)).data;
+        }
+
+        function isCustomer() {
+          return request.auth != null
+            && requestData().customerUid == request.auth.uid;
+        }
+
+        function isAssignedPartner() {
+          return request.auth != null
+            && requestData().partnerUid == request.auth.uid
+            && isApprovedPartner();
+        }
+
+        function canJoinCall() {
+          return (isCustomer() || isAssignedPartner())
+            && requestData().status in ['accepted', 'running', 'completed'];
+        }
+
+        function validCallShape() {
+          return request.resource.data.keys().hasOnly([
+              'callerUid', 'status', 'acceptedBy', 'createdAt', 'updatedAt'
+            ])
+            && request.resource.data.status
+                in ['ringing', 'accepted', 'declined', 'ended']
+            && request.resource.data.callerUid is string
+            && (request.resource.data.acceptedBy == null
+                || request.resource.data.acceptedBy is string)
+            && request.resource.data.updatedAt == request.time;
+        }
+
+        allow read: if callId == 'active' && canJoinCall();
+        allow create: if callId == 'active'
+          && canJoinCall()
+          && validCallShape()
+          && request.resource.data.callerUid == request.auth.uid
+          && request.resource.data.status == 'ringing'
+          && request.resource.data.acceptedBy == null
+          && request.resource.data.createdAt == request.time;
+        allow update: if callId == 'active'
+          && canJoinCall()
+          && validCallShape()
+          && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly([
+                'callerUid', 'status', 'acceptedBy', 'createdAt', 'updatedAt'
+              ])
+          && ((resource.data.status == 'ringing'
+                && request.resource.data.status == 'accepted'
+                && request.auth.uid != resource.data.callerUid
+                && request.resource.data.callerUid == resource.data.callerUid
+                && request.resource.data.acceptedBy == request.auth.uid
+                && request.resource.data.createdAt == resource.data.createdAt)
+              || (resource.data.status == 'ringing'
+                && request.resource.data.status == 'declined'
+                && request.auth.uid != resource.data.callerUid
+                && request.resource.data.callerUid == resource.data.callerUid
+                && request.resource.data.acceptedBy == null
+                && request.resource.data.createdAt == resource.data.createdAt)
+              || (resource.data.status == 'ringing'
+                && request.resource.data.status == 'ended'
+                && request.auth.uid == resource.data.callerUid
+                && request.resource.data.callerUid == resource.data.callerUid
+                && request.resource.data.acceptedBy == resource.data.acceptedBy
+                && request.resource.data.createdAt == resource.data.createdAt)
+              || (resource.data.status == 'accepted'
+                && request.resource.data.status == 'ended'
+                && request.auth.uid in [
+                  resource.data.callerUid, resource.data.acceptedBy
+                ]
+                && request.resource.data.callerUid == resource.data.callerUid
+                && request.resource.data.acceptedBy == resource.data.acceptedBy
+                && request.resource.data.createdAt == resource.data.createdAt)
+              || (resource.data.status in ['ended', 'declined']
+                && request.resource.data.status == 'ringing'
+                && request.resource.data.callerUid == request.auth.uid
+                && request.resource.data.acceptedBy == null
+                && request.resource.data.createdAt == request.time));
+        allow delete: if false;
+      }
+
+      match /partner_details/{detailsId} {
+        allow read: if request.auth != null
+          && (get(/databases/$(database)/documents/service_requests/$(requestId)).data.customerUid == request.auth.uid
+            || (get(/databases/$(database)/documents/service_requests/$(requestId)).data.partnerUid == request.auth.uid
+              && get(/databases/$(database)/documents/service_requests/$(requestId)).data.status in ['accepted', 'running', 'completed']
+              && get(/databases/$(database)/documents/partner_profiles/$(request.auth.uid)).data.approvalStatus == 'approved'));
+        allow create: if detailsId == 'private'
+          && request.auth != null
+          && getAfter(/databases/$(database)/documents/service_requests/$(requestId)).data.customerUid == request.auth.uid;
+        allow update: if detailsId == 'private'
+          && request.auth != null
+          && get(/databases/$(database)/documents/service_requests/$(requestId)).data.customerUid == request.auth.uid;
+      }
+    }
+  }
+}
