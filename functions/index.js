@@ -43,6 +43,31 @@ async function sendPush(tokens, message) {
   }
 }
 
+exports.notifyPartnerApproval = onDocumentUpdated(
+  { document: "partner_profiles/{partnerId}", region: "asia-south1" },
+  async (event) => {
+    const before = event.data?.before.data();
+    const after = event.data?.after.data();
+    if (before?.approvalStatus !== "pending" ||
+        after?.approvalStatus !== "approved") return;
+    const tokens = await deviceTokensFor(event.params.partnerId);
+    const uniqueTokens = [...new Set(tokens)];
+    for (let index = 0; index < uniqueTokens.length; index += 500) {
+      const response = await getMessaging().sendEachForMulticast({
+        tokens: uniqueTokens.slice(index, index + 500),
+        notification: {
+          title: "Partner approved",
+          body: "Your partner profile is approved. You can go online for jobs.",
+        },
+        data: {type: "partner_approved"},
+      });
+      if (response.failureCount > 0) {
+        throw new Error(`Partner approval notification failed for ${response.failureCount} device(s).`);
+      }
+    }
+  },
+);
+
 exports.notifyIncomingCall = onDocumentWritten(
   "service_requests/{requestId}/calls/active",
   async (event) => {

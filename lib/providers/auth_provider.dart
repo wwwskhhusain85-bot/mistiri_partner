@@ -183,25 +183,48 @@ class AuthProvider extends ChangeNotifier {
 
   Future<void> setCategories(List<String> categories, String role) async {
     final normalizedRole = role.trim().toLowerCase();
-    final normalizedCategories =
-        categories.map((category) => category.trim()).toSet().toList();
+    final normalizedCategories = categories
+        .map((category) => category.trim())
+        .toSet()
+        .toList();
     await _saveUserFields({
       'categories': normalizedCategories,
       'role': normalizedRole,
     });
 
     final userId = _requireUserId();
-    if (_partnerProfile != null) {
-      await FirebaseFirestore.instance
-          .collection('partner_profiles')
-          .doc(userId)
-          .update({
-        'categories': normalizedCategories,
+    final reference = FirebaseFirestore.instance
+        .collection('partner_profiles')
+        .doc(userId);
+    final exists = await FirebaseFirestore.instance.runTransaction((
+      transaction,
+    ) async {
+      final snapshot = await transaction.get(reference);
+      if (snapshot.exists) {
+        transaction.update(reference, {
+          'categories': normalizedCategories,
+          'role': normalizedRole,
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+        return true;
+      }
+      transaction.set(reference, {
+        'uid': userId,
+        'name': _name ?? '',
+        'phone': _phoneNumber ?? '',
         'role': normalizedRole,
+        'categories': normalizedCategories,
+        'isOnline': false,
+        'approvalStatus': 'pending',
         'updatedAt': FieldValue.serverTimestamp(),
       });
+      return false;
+    });
+    if (exists && _partnerProfile != null) {
       _partnerProfile!['categories'] = normalizedCategories;
       _partnerProfile!['role'] = normalizedRole;
+    } else {
+      await refreshUserData();
     }
     _categories = normalizedCategories;
     _role = normalizedRole;
@@ -219,9 +242,9 @@ class AuthProvider extends ChangeNotifier {
         .collection('partner_profiles')
         .doc(userId)
         .update({
-      'isOnline': status,
-      'updatedAt': FieldValue.serverTimestamp(),
-    });
+          'isOnline': status,
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
     _isOnline = status;
     _partnerProfile!['isOnline'] = status;
     notifyListeners();
@@ -234,15 +257,15 @@ class AuthProvider extends ChangeNotifier {
   }
 
   Future<void> _saveUserFields(Map<String, dynamic> fields) async {
-    await FirebaseFirestore.instance.collection('users').doc(_requireUserId()).set(
-      {
-        ...fields,
-        'uid': _userId,
-        'phone': _phoneNumber,
-        'updatedAt': FieldValue.serverTimestamp(),
-      },
-      SetOptions(merge: true),
-    );
+    await FirebaseFirestore.instance
+        .collection('users')
+        .doc(_requireUserId())
+        .set({
+          ...fields,
+          'uid': _userId,
+          'phone': _phoneNumber,
+          'updatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
   }
 
   String _requireUserId() {

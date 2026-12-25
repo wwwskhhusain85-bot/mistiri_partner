@@ -2,8 +2,19 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
+    function isAdmin() {
+      return request.auth != null
+        && get(/databases/$(database)/documents/admin_roles/$(request.auth.uid)).data.role == 'admin';
+    }
+
+    match /admin_roles/{userId} {
+      allow get: if request.auth != null && request.auth.uid == userId;
+      allow list, write: if false;
+    }
+
     match /users/{userId} {
       allow read, write: if request.auth != null && request.auth.uid == userId;
+      allow read: if isAdmin();
 
       match /bookings/{bookingId} {
         allow read, write: if request.auth != null && request.auth.uid == userId;
@@ -16,10 +27,11 @@ service cloud.firestore {
 
     match /partner_profiles/{partnerId} {
       allow read: if request.auth != null && request.auth.uid == partnerId;
+      allow read: if isAdmin();
       allow create: if request.auth != null
         && request.auth.uid == partnerId
         && request.resource.data.uid == partnerId
-        && request.resource.data.approvalStatus == 'approved'
+        && request.resource.data.approvalStatus == 'pending'
         && request.resource.data.role in ['mistiri', 'helper']
         && request.resource.data.categories is list
         && request.resource.data.isOnline is bool
@@ -38,6 +50,12 @@ service cloud.firestore {
           'uid', 'name', 'phone', 'role', 'categories',
           'isOnline', 'approvalStatus', 'updatedAt'
         ]);
+      allow update: if isAdmin()
+        && resource.data.approvalStatus == 'pending'
+        && request.resource.data.approvalStatus == 'approved'
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['approvalStatus', 'updatedAt']);
     }
 
     match /service_requests/{requestId} {
@@ -75,7 +93,8 @@ service cloud.firestore {
           'createdAt', 'updatedAt', 'serviceType', 'latitude', 'longitude'
         ]);
 
-      allow read: if isOwner()
+      allow read: if isAdmin()
+        || isOwner()
         || (isApprovedPartner()
           && resource.data.status == 'searching'
           && partnerProfile().isOnline == true)
